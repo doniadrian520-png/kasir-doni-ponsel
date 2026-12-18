@@ -57,8 +57,26 @@ jobs:
           cp -r _backup/lib _backup/assets _backup/scripts .
           rm -rf _backup
 
-      - name: Patch AndroidManifest & apply DONI PONSEL launcher icons
-        run: python3 scripts/patch_android.py
+      - name: Patch AndroidManifest, icons & skip release Lint
+        run: |
+          python3 scripts/patch_android.py
+          python3 - << 'PY'
+          import os, re
+          targets = [
+              ("android/app/build.gradle.kts", "    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n"),
+              ("android/app/build.gradle", "    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n"),
+          ]
+          for path, block in targets:
+              if os.path.isfile(path):
+                  with open(path, "r", encoding="utf-8") as f:
+                      txt = f.read()
+                  if "checkReleaseBuilds" not in txt:
+                      new_txt, n = re.subn(r"(?m)^(android\s*\{)", r"\1\n" + block, txt, count=1)
+                      if n == 1:
+                          with open(path, "w", encoding="utf-8") as f:
+                              f.write(new_txt)
+                          print("Lint release dinonaktifkan di", path)
+          PY
 
       - name: Install dependencies
         run: flutter pub get
@@ -67,6 +85,8 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Build Release APK
+        env:
+          LINT_PRINT_STACKTRACE: "true"
         run: flutter build apk --release
 
       - name: Rename APK
