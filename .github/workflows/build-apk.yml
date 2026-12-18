@@ -1,0 +1,80 @@
+name: Build Kasir Doni Ponsel APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare Flutter source (auto-extract ZIP if uploaded as ZIP)
+        run: |
+          if [ ! -f pubspec.yaml ]; then
+            ZIP_FILE="$(find . -maxdepth 1 -type f -name '*.zip' | head -n 1)"
+            if [ -z "$ZIP_FILE" ]; then
+              echo "pubspec.yaml maupun file .zip tidak ditemukan di root repository!"
+              exit 1
+            fi
+            echo "Mengekstrak: $ZIP_FILE"
+            unzip -o "$ZIP_FILE" -d _src
+            PUBSPEC="$(find _src -name pubspec.yaml | head -n 1)"
+            if [ -z "$PUBSPEC" ]; then
+              echo "pubspec.yaml tidak ditemukan di dalam ZIP!"
+              exit 1
+            fi
+            SRC_DIR="$(dirname "$PUBSPEC")"
+            cp -r "$SRC_DIR/lib" "$SRC_DIR/assets" "$SRC_DIR/scripts" "$SRC_DIR/pubspec.yaml" "$SRC_DIR/analysis_options.yaml" .
+            rm -rf _src
+          fi
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Generate Android wrapper & preserve source
+        run: |
+          mkdir -p _backup
+          cp pubspec.yaml analysis_options.yaml _backup/
+          cp -r lib assets scripts _backup/
+          flutter create --platforms=android --org=com.doniponsel --project-name=kasir_doni_ponsel .
+          rm -rf test
+          cp _backup/pubspec.yaml _backup/analysis_options.yaml .
+          rm -rf lib assets scripts
+          cp -r _backup/lib _backup/assets _backup/scripts .
+          rm -rf _backup
+
+      - name: Patch AndroidManifest & apply DONI PONSEL launcher icons
+        run: python3 scripts/patch_android.py
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Build Release APK
+        run: flutter build apk --release
+
+      - name: Rename APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk Kasir-Doni-Ponsel-v1.2.0.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kasir-Doni-Ponsel-APK
+          path: Kasir-Doni-Ponsel-v1.2.0.apk
+          retention-days: 30
